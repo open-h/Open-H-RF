@@ -9,7 +9,8 @@ channel data.
 Alongside the B-mode, a tissue-suppression pass gives the clutter-filtered IQ
 movie behind the power-Doppler output and the ULM density map (see :mod:`ulm`).
 Everything is written into OUT_DIR: ``bmode.png``, ``power_doppler.png``,
-``power_doppler_movie.gif`` and ``ulm_density.png``.
+``power_doppler_movie.gif``, ``ulm_density.png`` and ``ulm_direction.png`` (the same map
+coloured by axial flow direction, as ULMShare's published maps).
 
 Only a fraction of the acquisition is used. By default the Power-Doppler and
 ULM outputs are built from the first ``N_BUFFERS`` = 50 buffers (20000 frames,
@@ -145,22 +146,35 @@ ULM_THRESHOLD = 2.0  # detection floor, as a multiple of the depth row's noise (
 ULM_MIN_DISTANCE = 0.5  # local-maximum half-width, wavelengths (~half the PSF)
 ULM_MAX_LINKING_DISTANCE = 0.75  # max jump from a track's last position, wavelengths
 ULM_MAX_GAP = 5  # frames a track may go undetected before it ends
-ULM_MIN_TRACK_LENGTH = 10  # detections a track needs to count
+# Tracks kept for the density map. Short tracks and ones that barely move are mostly
+# jitter around noise or tissue; dropping them (length >= 20 and >= 100 um from start to
+# end, rather than >= 10 and no displacement floor) raised NCC against ULMShare's mouse_40
+# map from 0.60 to 0.64, kept 23% of tracks, and separated the flow directions better.
+ULM_MIN_TRACK_LENGTH = 20  # detections a track needs to count
+ULM_MIN_NET_DISPLACEMENT = 100e-6  # m between a track's first and last position
 ULM_SMOOTH = 9  # moving-average window (frames) along a track before rendering
 ULM_SUPER_RES = 4  # density-map pixels per BF pixel per axis (6.25 um)
 ULM_BLACK_LEVEL = 0.25  # display black level, as a fraction of the in-brain median count
 ULM_GAMMA = 0.4  # display gamma, applied after the black level
+# Direction map: colormap for flow towards the probe ("warm": red-yellow, "cold": blue-cyan).
+ULM_UP_COLORMAP = "warm"
 
 # --- Inputs -----------------------------------------------------------------
 # Defaults stream straight from the published corpus. Swap any of these for a
 # local path to run against your own copy.
 ZEA_FILE = "hf://nvidia/Open-H-RF/ulmshare/data/mouse_10_acquisition_1_zea.hdf5"
+# Hub revision to read an hf:// ZEA_FILE from: a branch, tag, commit or pull request
+# (e.g. "refs/pr/99"); None reads the default branch.
+ZEA_REVISION = None
 OUT_DIR = Path(__file__).parent  # Directory for all outputs (default: next to this script)
 FRAME = 0  # B-mode frame index (default: 0)
 # mouse_10/acquisition_1 is ~178 GB / 400 buffers of 400 frames; `None` means all of
 # them, which is best done from a local copy. 50 buffers is ~22 GB streamed; see the
 # module docstring.
 N_BUFFERS = 50  # buffers used for Power-Doppler and ULM
+# First buffer used for Power-Doppler and ULM (0: from the start). Use a later one to skip
+# the start of an acquisition, e.g. before the microbubble bolus has arrived.
+START_BUFFER = 0
 
 
 def build_pipeline():
@@ -284,7 +298,7 @@ def ulm_scales(parameters):
 
 def count_frames(zea_path):
     """``(n_frames, frames_per_buffer)`` of the raw-data track of ``zea_path``."""
-    with zea.File(str(zea_path)) as f:
+    with open_zea(zea_path) as f:
         n_frames = _raw_source(f).data.raw_data.shape[0]
         if "custom" in f and "nb_acq" in f["custom"]:
             return n_frames, int(f["custom/nb_acq"][()])
@@ -295,14 +309,18 @@ def count_frames(zea_path):
     return n_frames, DEFAULT_FRAMES_PER_BUFFER
 
 
-def log_settings(n_total, n_used):
+def log_settings(n_total, n_used, first_frame=0):
     """Log a short summary of the input and how much of it is used."""
     zea.log.info("ulmshare reconstruction settings:")
-    zea.log.info(f"  input:        {ZEA_FILE}")
+    revision = "" if ZEA_REVISION is None else f" @ {ZEA_REVISION}"
+    zea.log.info(f"  input:        {ZEA_FILE}{revision}")
     zea.log.info(f"  output dir:   {zea.log.yellow(OUT_DIR)}")
     zea.log.info(f"  B-mode frame: {FRAME}")
     pct = 100 * n_used / n_total
-    zea.log.info(f"  PD/ULM:       {n_used}/{n_total} frames ({pct:.1f}% of the acquisition)")
+    zea.log.info(
+        f"  PD/ULM:       {n_used}/{n_total} frames ({pct:.1f}% of the acquisition), "
+        f"frames {first_frame}-{first_frame + n_used - 1}"
+    )
     if checkpoints_enabled():
         zea.log.info(f"  checkpoints:  {zea.log.yellow(CHECKPOINT_DIR)}")
     else:
@@ -316,7 +334,7 @@ def log_settings(n_total, n_used):
 
 def reconstruct(zea_path, pipeline, frame_index=0):
     """Reconstruct one B-mode frame (2D dB image), normalised to 0 dB max."""
-    with zea.File(str(zea_path)) as f:
+    with open_zea(zea_path) as f:
         source = _raw_source(f)
         parameters = source.load_parameters()
         raw = upsample_axial(source.data.raw_data[frame_index : frame_index + 1])
@@ -325,6 +343,19 @@ def reconstruct(zea_path, pipeline, frame_index=0):
     outputs = pipeline(**{pipeline.key: raw}, **inputs, return_numpy=True)
     bmode = np.asarray(outputs[pipeline.output_key])[0]
     return bmode - bmode.max()
+
+
+def open_zea(zea_path):
+    """``zea.File`` of ``zea_path``, at ``ZEA_REVISION`` for an ``hf://`` path."""
+    hf = str(zea_path).startswith("hf://") and ZEA_REVISION is not None
+    return zea.File(str(zea_path), **({"revision": ZEA_REVISION} if hf else {}))
+
+
+def hf_fs_path(zea_path):
+    """``HfFileSystem`` path of an ``hf://`` dataset file, at ``ZEA_REVISION``."""
+    owner, repo, rest = zea_path.removeprefix("hf://").split("/", 2)
+    rev = "" if ZEA_REVISION is None else "@" + ZEA_REVISION.replace("/", "%2F")
+    return f"datasets/{owner}/{repo}{rev}/{rest}"
 
 
 @contextmanager
@@ -345,7 +376,7 @@ def open_raw_data(zea_path, dataset_name, n_bytes, max_block=STREAM_BLOCK_BYTES)
 
     block = int(np.clip(n_bytes // 16, 2**18, max_block))
     fobj = HfFileSystem().open(
-        "datasets/" + zea_path.removeprefix("hf://"),
+        hf_fs_path(zea_path),
         "rb",
         block_size=block,
         cache_type="blockcache",
@@ -431,14 +462,14 @@ def power_doppler_stats(iq_cf, n_movie):
 # of the functions that compute it, so any change recomputes what it affects.
 
 
-def stage_keys(zea_file, start, stop, pipeline_yaml, scales):
+def stage_keys(zea_file, start, stop, pipeline_yaml, scales, first_frame=0):
     """Checkpoint keys of one buffer's stages, each extending the previous one."""
     src = get_function_source
-    bf = [zea_file, start, stop, pipeline_yaml, START_X, LAST_X, START_Z, LAST_Z]
+    bf = [zea_file, ZEA_REVISION, start, stop, pipeline_yaml, START_X, LAST_X, START_Z, LAST_Z]
     bf += [GRID_SIZE_X, GRID_SIZE_Z, FNUMBER, T_PEAK, AXIAL_UPSAMPLING]
     bf += [src(beamform), src(_apply_ulmshare_grid), keras.backend.backend()]
     cf = bf + [CLUTTER_FILTER_CUT, src(clutter_filter), src(matlab_clutter_cutoff)]
-    n_movie = max(0, min(stop, MOVIE_MAX_FRAMES) - start)
+    n_movie = max(0, min(stop, first_frame + MOVIE_MAX_FRAMES) - start)
     pd = cf + [n_movie, src(power_doppler_stats)]
     loc = cf + [ULM_LAG1_WINDOW, src(ulm.lag1), scales["vessel_sigma"], ULM_VESSEL_EPSILON]
     loc += [ULM_VESSEL_TAU, ULM_VESSEL_THRESHOLD, src(ulm.vesselness), src(ulm._filter_axis)]
@@ -527,8 +558,10 @@ def process_buffer(paths, raw, head, inputs, op, n_movie, scales, status):
     return pd, tracks
 
 
-def process_acquisition(zea_path, ts_pipeline, pipeline_yaml, n_frames, frames_per_buffer):
-    """Stream and process ``n_frames`` frames one acquisition buffer at a time.
+def process_acquisition(
+    zea_path, ts_pipeline, pipeline_yaml, n_frames, frames_per_buffer, first_frame=0
+):
+    """Stream and process ``n_frames`` frames from ``first_frame`` on, one buffer at a time.
 
     Only one buffer (plus the next one being read) is held in memory, so memory
     stays flat however many frames are used. The next buffer's raw data is read
@@ -541,7 +574,7 @@ def process_acquisition(zea_path, ts_pipeline, pipeline_yaml, n_frames, frames_p
     # TissueSuppression works across frames, so the pipeline is split: its
     # Cast -> Beamform head runs per batch of frames, the op itself per buffer.
     head, op = split_pipeline(ts_pipeline, TissueSuppression)
-    with zea.File(str(zea_path)) as f:
+    with open_zea(zea_path) as f:
         source = _raw_source(f)
         parameters = source.load_parameters()
         scales = ulm_scales(parameters)
@@ -552,15 +585,16 @@ def process_acquisition(zea_path, ts_pipeline, pipeline_yaml, n_frames, frames_p
     frame_bytes = int(np.prod(chunks)) * itemsize
 
     buffers = [
-        (start, min(start + frames_per_buffer, n_frames))
-        for start in range(0, n_frames, frames_per_buffer)
+        (start, min(start + frames_per_buffer, first_frame + n_frames))
+        for start in range(first_frame, first_frame + n_frames, frames_per_buffer)
     ]
     zea.log.info(
         "  ULM scales:   vesselness sigma {vessel_sigma:.2f} px, min distance {min_distance} px, "
         "linking {max_linking_distance:.2f} px".format(**scales)
     )
     paths = [
-        stage_keys(str(zea_path), start, stop, pipeline_yaml, scales) for start, stop in buffers
+        stage_keys(str(zea_path), start, stop, pipeline_yaml, scales, first_frame)
+        for start, stop in buffers
     ]
 
     def needs_raw(p):
@@ -598,7 +632,7 @@ def process_acquisition(zea_path, ts_pipeline, pipeline_yaml, n_frames, frames_p
                 progbar.set_postfix_str(verb)
                 raw = pending.pop(i).result()
                 prefetch(to_read.index(i) + 1)  # read the next buffer meanwhile
-            n_movie = max(0, min(stop, MOVIE_MAX_FRAMES) - start)
+            n_movie = max(0, min(stop, first_frame + MOVIE_MAX_FRAMES) - start)
             pd, buf = process_buffer(
                 paths[i], raw, head, inputs, op, n_movie, scales, progbar.set_postfix_str
             )
@@ -691,14 +725,60 @@ def render_ulm(density, out_path, super_res=ULM_SUPER_RES):
     )
 
 
+def ulm_direction_rgb(up, down, super_res=ULM_SUPER_RES):
+    """Colour a ULM density map by axial flow direction, as ULMShare's published maps.
+
+    Brightness is the plain density map's (:func:`ulm_display`, scaled as
+    :func:`render_ulm`), split per pixel by the local share of each direction; each
+    part is coloured with its own map -- ``hot`` for flow towards the probe
+    (``ULM_UP_COLORMAP``), its blue mirror for flow away -- and the two are added, so
+    a vessel with flow both ways reads purple, as in ULMShare's maps.
+    """
+    disp = ulm_display(up + down, super_res)
+    nonzero = disp[disp > 0]
+    vmax = np.percentile(nonzero, 99) if nonzero.size else 1.0
+    level = np.clip(disp / vmax, 0, 1)
+    sigma = 0.1 * super_res  # the blur ulm_display applies
+    b_up, b_down = gaussian_filter(up, sigma), gaussian_filter(down, sigma)
+    share_up = b_up / np.maximum(b_up + b_down, 1e-12)
+
+    # The lower 3/4 of ``hot`` (black -> red -> yellow), so the brightest vessels keep
+    # their hue instead of going white; the blue mirror is black -> blue -> cyan.
+    def warm(v):
+        return plt.get_cmap("hot")(0.75 * v)[..., :3]
+
+    def cold(v):
+        return warm(v)[..., ::-1]
+
+    up_map, down_map = (warm, cold) if ULM_UP_COLORMAP == "warm" else (cold, warm)
+    return np.clip(up_map(level * share_up) + down_map(level * (1 - share_up)), 0, 1)
+
+
+def render_ulm_direction(up, down, out_path, super_res=ULM_SUPER_RES):
+    """Render the direction-coloured ULM map (see :func:`ulm_direction_rgb`) to a PNG."""
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ax.imshow(ulm_direction_rgb(up, down, super_res), extent=EXTENT_MM, aspect="equal")
+    up_name = "red" if ULM_UP_COLORMAP == "warm" else "blue"
+    down_name = "blue" if up_name == "red" else "red"
+    ax.set_title(f"ULM density by flow direction ({up_name}: up, {down_name}: down)")
+    ax.set_xlabel("x (mm)")
+    ax.set_ylabel("z (mm)")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    zea.log.success(f"Saved {zea.log.yellow(out_path)}")
+
+
 def main():
     out_dir = OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     zea.init_device(verbose=False)
 
     n_total, frames_per_buffer = count_frames(ZEA_FILE)
-    n_used = n_total if N_BUFFERS is None else min(N_BUFFERS * frames_per_buffer, n_total)
-    log_settings(n_total, n_used)
+    first_frame = min(START_BUFFER * frames_per_buffer, n_total)
+    n_left = n_total - first_frame
+    n_used = n_left if N_BUFFERS is None else min(N_BUFFERS * frames_per_buffer, n_left)
+    log_settings(n_total, n_used, first_frame)
     bmode_yaml = out_dir / "pipeline_bmode.yaml"
     ts_yaml = out_dir / "pipeline_tissue_suppression.yaml"
 
@@ -736,7 +816,7 @@ def main():
     cut = matlab_clutter_cutoff(frames_per_buffer)
     zea.log.info(f"  SVD clutter filter rejects {cut} of {frames_per_buffer} components per buffer")
     pd_sum, peak, movie_mag, tracks, n_loc = process_acquisition(
-        ZEA_FILE, ts_pipeline, ts_yaml.read_text(), n_used, frames_per_buffer
+        ZEA_FILE, ts_pipeline, ts_yaml.read_text(), n_used, frames_per_buffer, first_frame
     )
 
     pd = 20 * np.log10(pd_sum + 1e-12)
@@ -764,16 +844,25 @@ def main():
     save_movie_gif(movie, out_dir / "power_doppler_movie.gif", vmin=-PD_RANGE_DB, vmax=0)
 
     # ---- ULM density map ---------------------------------------------------- #
+    n_tracked = len(tracks)
+    tracks = ulm.min_net_displacement(tracks, ULM_MIN_NET_DISPLACEMENT / DELTA_GRID)
     n_points = sum(len(t) for t in tracks)
     zea.log.info(
-        f"ULM: {n_loc} localizations -> {len(tracks)} tracks "
-        f"(>= {ULM_MIN_TRACK_LENGTH} frames, {n_points} points); building the density map ..."
+        f"ULM: {n_loc} localizations -> {n_tracked} tracks (>= {ULM_MIN_TRACK_LENGTH} frames) "
+        f"-> {len(tracks)} moving >= {ULM_MIN_NET_DISPLACEMENT * 1e6:.0f} um "
+        f"({n_points} points); building the density map ..."
     )
-    density = ulm.density_map(
-        tracks, (GRID_SIZE_Z, GRID_SIZE_X), super_res=ULM_SUPER_RES, smooth=ULM_SMOOTH
+    # One map per axial flow direction; every track is in exactly one, so their sum
+    # is the plain density map.
+    up, down = (
+        ulm.density_map(t, (GRID_SIZE_Z, GRID_SIZE_X), super_res=ULM_SUPER_RES, smooth=ULM_SMOOTH)
+        for t in ulm.split_by_direction(tracks)
     )
+    density = up + down
     np.save(out_dir / "density.npy", density)  # raw counts, for compare_reference.py
+    np.save(out_dir / "density_direction.npy", np.stack([up, down]))  # (up, down) counts
     render_ulm(density, out_dir / "ulm_density.png")
+    render_ulm_direction(up, down, out_dir / "ulm_direction.png")
 
 
 if __name__ == "__main__":

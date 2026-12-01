@@ -241,6 +241,26 @@ def track(locs, max_linking_distance, max_gap, min_length):
     return [np.array(t[0], dtype=np.float32) for t in closed if len(t[0]) >= min_length]
 
 
+def min_net_displacement(tracks, distance):
+    """Keep the tracks whose first and last positions are at least ``distance`` px apart.
+
+    A bubble crosses the field; a track that jitters in place is noise or tissue.
+    """
+    return [t for t in tracks if np.linalg.norm(t[-1, 1:] - t[0, 1:]) >= distance]
+
+
+def split_by_direction(tracks):
+    """Split tracks by axial flow direction: ``(up, down)``.
+
+    *Up* tracks end shallower than they start (flow towards the probe), *down* tracks
+    deeper; the net displacement decides, so a meandering track counts once. A track
+    with no net axial motion goes with *down*.
+    """
+    up = [t for t in tracks if t[-1, 1] < t[0, 1]]
+    down = [t for t in tracks if t[-1, 1] >= t[0, 1]]
+    return up, down
+
+
 def density_map(tracks, grid_shape, super_res, smooth):
     """Number of tracks crossing each pixel of a ``super_res``-times finer grid.
 
