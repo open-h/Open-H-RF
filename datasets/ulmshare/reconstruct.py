@@ -114,7 +114,7 @@ AXIAL_UPSAMPLING = 4
 STREAM_BLOCK_BYTES = 64 * 2**20
 CLUTTER_FILTER_CUT = 5 / 100  # SVD cutoff as a fraction of frames (process.m)
 T_PEAK = 0.0  # MUST adds no pulse-peak offset; zea's default images too deep
-# ULMShare records buffers of custom/nb_acq frames (400 to 1000), concatenated by
+# ULMShare records buffers of custom/nb_acq frames (200 to 1000), concatenated by
 # convert_acquisition. The clutter filter and ULM run per buffer, as the reference
 # MATLAB does; files without nb_acq (not yet fixed, open-h/Open-H-RF#59) fall back
 # to this.

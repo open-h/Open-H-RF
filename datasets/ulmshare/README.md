@@ -131,7 +131,7 @@ Each acquisition is **one HDF5 file with a single track**.
 | `scan/tgc_gain_curve` | `(n_ax,)` | `float32` | – | 8 source control points interpolated per sample |
 | `metadata/subject/weight` | `()` | `float32` | kg | Mouse body weight |
 | `metadata/annotations/anatomy` | `()` | `str` | – | Anatomy imaged: `brain` |
-| `custom/nb_acq` | `()` | `str` | frames | Frames per acquisition buffer (400 to 1000); `raw_data` concatenates the buffers, and clutter filtering and ULM work per buffer |
+| `custom/nb_acq` | `()` | `str` | frames | Frames per acquisition buffer (200 to 1000); `raw_data` concatenates the buffers, and clutter filtering and ULM work per buffer |
 | `custom/density_map` | `(H, W, 3)` or `(H, W)` | `uint8` | – | Reference ULM density map PNG |
 
 ### Custom elements
