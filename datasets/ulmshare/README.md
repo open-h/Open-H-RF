@@ -79,7 +79,7 @@ Ultrasound localization microscopy: microbubble detection and localization, fram
 
 ## Processing the Dataset
 
-The acquisitions can be processed with the `reconstruct.py` [script](https://github.com/open-h/Open-H-RF/blob/main/datasets/ulmshare/reconstruct.py) as provided in the [Open-H-RF GitHub repository](https://github.com/open-h/Open-H-RF), together with the `pipeline_bmode.yaml` and `pipeline_tissue_suppression.yaml` definitions in this folder and the [zea library](https://github.com/tue-bmd/zea). The script streams the data from the Hugging Face Hub and writes a B-mode, a power-Doppler image and movie, and a ULM density map (the ULM steps live in [`ulm.py`](https://github.com/open-h/Open-H-RF/blob/main/datasets/ulmshare/ulm.py): per 400-frame buffer, buffers with tissue motion are skipped, microbubbles are localized against a per-depth noise floor, linked into tracks with a Hungarian tracker, and the tracks are drawn into a super-resolved density map).
+The acquisitions can be processed with the `reconstruct.py` [script](https://github.com/open-h/Open-H-RF/blob/main/datasets/ulmshare/reconstruct.py) as provided in the [Open-H-RF GitHub repository](https://github.com/open-h/Open-H-RF), together with the `pipeline_bmode.yaml` and `pipeline_tissue_suppression.yaml` definitions in this folder and the [zea library](https://github.com/tue-bmd/zea). The script streams the data from the Hugging Face Hub and writes a B-mode, a power-Doppler image and movie, and a ULM density map (the ULM steps live in [`ulm.py`](https://github.com/open-h/Open-H-RF/blob/main/datasets/ulmshare/ulm.py): per acquisition buffer, the clutter-filtered movie is enhanced by lag-1 autocorrelation and masked by a spatio-temporal vesselness filter, as in ULMShare's own processing; microbubbles are localized against a per-depth noise floor, linked into tracks with a Hungarian tracker, and the tracks are drawn into a super-resolved density map).
 
 ## Dataset Format
 
@@ -95,8 +95,9 @@ Each acquisition is **one HDF5 file with a single track**.
 ├── metadata/
 │   ├── credit                   DOI of the ULMShare publication
 │   ├── subject/                 id, type, sex, genetic_strain, weight
+│   ├── annotations/anatomy      "brain"
 │   └── text_report              procedure notes (where recorded)
-├── custom/                      acquisition context (see table below)
+├── custom/                      acquisition context, incl. nb_acq (see below)
 └── tracks/track_0/
     ├── data/raw_data            (n_frames, n_tx, n_ax, n_el, 2) int16
     ├── scan/                    sampling_frequency, center_frequency,
@@ -124,23 +125,25 @@ Each acquisition is **one HDF5 file with a single track**.
 | `scan/azimuth_angles` | `(n_tx,)` | `float32` | rad | Zero (2D imaging) |
 | `scan/focus_distances` | `(n_tx,)` | `float32` | m | `inf` (unfocused plane waves) |
 | `scan/t0_delays` | `(n_tx, n_el)` | `float32` | s | Transmit delays, min 0 |
-| `scan/initial_times` | `(n_tx,)` | `float32` | s | Zero (MUST adds no per-transmit offset) |
+| `scan/initial_times` | `(n_tx,)` | `float32` | s | Time of the first sample after transmit, `2 * startDepth / fc` (Verasonics `startDepth` in wavelengths) |
 | `scan/tx_apodizations` | `(n_tx, n_el)` | `float32` | – | Ones (full aperture; see Known Issues) |
 | `scan/transmit_origins` | `(n_tx, 3)` | `float32` | m | Zero |
 | `scan/tgc_gain_curve` | `(n_ax,)` | `float32` | – | 8 source control points interpolated per sample |
 | `metadata/subject/weight` | `()` | `float32` | kg | Mouse body weight |
+| `metadata/annotations/anatomy` | `()` | `str` | – | Anatomy imaged: `brain` |
+| `custom/nb_acq` | `()` | `str` | frames | Frames per acquisition buffer (200 to 1000); `raw_data` concatenates the buffers, and clutter filtering and ULM work per buffer |
 | `custom/density_map` | `(H, W, 3)` or `(H, W)` | `uint8` | – | Reference ULM density map PNG |
 
 ### Custom elements
 
-Acquisition context with no zea spec field, stored as strings exactly as recorded upstream: `anesthesia`, `injection_type`, `mb_dilution`, `volume_mb_injected`, `frame_rate_hz`, `npulse`, `voltage`, `mouse_weight`, `mouse_age_days`, `mouse_animal_protocol_id`, `flush`, and (where non-blank) `procedure_type`, `slice_position`, `temperature`, `syringe_gauge`.
+Acquisition context with no zea spec field, stored as strings exactly as recorded upstream: `nb_acq` (frames per acquisition buffer), `anesthesia`, `injection_type`, `mb_dilution`, `volume_mb_injected`, `frame_rate_hz`, `npulse`, `voltage`, `mouse_weight`, `mouse_age_days`, `mouse_animal_protocol_id`, `flush`, and (where non-blank) `procedure_type`, `slice_position`, `temperature`, `syringe_gauge`.
 
 ## Dataset Quantification
 
-**Current Open-H-RF release:** 103 HDF5 files; 20.74 TB (20,735,658,275,478 bytes) stored; root `zea_version` **0.1.4**. Sizes include all HDF5 contents and use decimal units (MB = 10^6 bytes, GB = 10^9 bytes, TB = 10^12 bytes), not decoded-array memory or original-source download sizes.
+**Current Open-H-RF release:** 103 HDF5 files; 20.19 TB (20,192,570,706,010 bytes) stored; root `zea_version` **0.1.4**. Sizes include all HDF5 contents and use decimal units (MB = 10^6 bytes, GB = 10^9 bytes, TB = 10^12 bytes), not decoded-array memory or original-source download sizes.
 
 - **Acquisitions:** 99, from 61 mice — one zea HDF5 file per acquisition.
-- **Stored HDF5 size:** 20.74 TB (20,735,658,275,478 bytes).
+- **Stored HDF5 size:** 20.19 TB (20,192,570,706,010 bytes).
 - **Split:** none.
 
 ## Subject Metadata
@@ -162,10 +165,16 @@ Aggregate only; the subjects are mice, so no PHI applies. Subject attributes are
 - Standard B-mode and B-mode with tissue suppression `zea` pipelines available in `pipeline_bmode.yaml` and `pipeline_tissue_suppression.yaml`, respectively.
 
 ## Known Issues
-- The metadata of mice 55 56 and 57 should not mark them as air puff. Only mice 58, and 59 acq 1 and 3 have should be marked air puff.
-- The metadata should include a `brain` anatomy label.
-- `zea` version for the files is not up-to-date.
 - Some of the acquisitions are missing a subset of the channels for the first 400 transmits or so. This is also present in the original ULMShare dataset and does not significantly affect results.
+
+## Changelog
+
+- **December 2026** ([open-h/Open-H-RF#59](https://github.com/open-h/Open-H-RF/issues/59), Hub [PR #99](https://huggingface.co/datasets/nvidia/Open-H-RF/discussions/99)). Fixes include:
+  - L22-14v and L22-14vX: element pitch 0.08 → 0.10 mm in `probe/probe_geometry`, and `scan/t0_delays` recomputed from it. With the old pitch, images were 20% too narrow laterally.
+  - All files: `scan/initial_times` set to `2 * startDepth / fc` instead of 0.
+  - All files: the Q samples of `data/raw_data` moved to the I sample times. Verasonics BS100BW/BS50BW sampling records Q a quarter carrier period after I, and the original conversion stored them as simultaneous ([zea#672](https://github.com/tue-bmd/zea/pull/672)).
+  - All files: new `metadata/annotations/anatomy` (`brain`) and `custom/nb_acq`.
+  - Mice 55–57: `metadata/text_report` no longer describes an air puff; it now holds the FRDR record's procedure notes. Only mouse 58 and mouse 59 acquisitions 1 and 3 had an air puff.
 
 ## Ethical Considerations
 
