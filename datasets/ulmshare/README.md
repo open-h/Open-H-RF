@@ -167,6 +167,7 @@ Aggregate only; the subjects are mice, so no PHI applies. Subject attributes are
 
 ## Known Issues
 - Some of the acquisitions are missing a subset of the channels for the first 400 transmits or so. This is also present in the original ULMShare dataset and does not significantly affect results.
+- `scan/time_to_next_transmit` is nominal. Upstream only recorded the compounded frame rate, so every transmit is given `1 / (custom/frame_rate_hz * n_tx)`. The pauses between acquisition buffers (after every `custom/nb_acq` frames) were not recorded and are not included, so timestamps across buffer boundaries understate the elapsed time. Process each buffer separately, as `reconstruct.py` does, when tracking or timing across frames.
 
 ## Changelog
 
