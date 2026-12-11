@@ -255,15 +255,12 @@ def _raw_source(zea_file):
     reference summary image. Both layouts are handled so either converter's
     output can be reconstructed.
     """
-    # ``track_labels`` rather than ``tracks``: the latter also computes transmit
-    # timestamps, warning on every open since these files carry no
-    # ``time_to_next_transmit``.
-    labels = zea_file.track_labels
-    if len(labels) <= 1:
+    tracks, labels = zea_file.tracks, zea_file.track_labels
+    if len(tracks) <= 1:
         return zea_file
     if "raw" not in labels:
         raise ValueError(f"No 'raw' track in {zea_file}; found {labels}.")
-    return zea_file.tracks[labels.index("raw")]
+    return tracks[labels.index("raw")]
 
 
 def _apply_ulmshare_grid(parameters):

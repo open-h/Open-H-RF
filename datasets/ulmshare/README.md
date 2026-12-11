@@ -105,7 +105,7 @@ Each acquisition is **one HDF5 file with a single track**.
     │                            initial_times, t0_delays, polar_angles,
     │                            azimuth_angles, focus_distances,
     │                            transmit_origins, tx_apodizations,
-    │                            tgc_gain_curve
+    │                            tgc_gain_curve, time_to_next_transmit
     └── transmit_only            False
 ```
 
@@ -129,6 +129,7 @@ Each acquisition is **one HDF5 file with a single track**.
 | `scan/tx_apodizations` | `(n_tx, n_el)` | `float32` | – | Ones (full aperture; see Known Issues) |
 | `scan/transmit_origins` | `(n_tx, 3)` | `float32` | m | Zero |
 | `scan/tgc_gain_curve` | `(n_ax,)` | `float32` | – | 8 source control points interpolated per sample |
+| `scan/time_to_next_transmit` | `(n_frames, n_tx)` | `float32` | s | Nominal: `1 / (custom/frame_rate_hz * n_tx)` for every transmit, since only the frame rate was recorded. The pauses between acquisition buffers (every `custom/nb_acq` frames) were not recorded and are not included, so timestamps across buffer boundaries understate the elapsed time: split on `nb_acq` before tracking or timing across buffers |
 | `metadata/subject/weight` | `()` | `float32` | kg | Mouse body weight |
 | `metadata/annotations/anatomy` | `()` | `str` | – | Anatomy imaged: `brain` |
 | `custom/nb_acq` | `()` | `str` | frames | Frames per acquisition buffer (200 to 1000); `raw_data` concatenates the buffers, and clutter filtering and ULM work per buffer |
@@ -166,9 +167,11 @@ Aggregate only; the subjects are mice, so no PHI applies. Subject attributes are
 
 ## Known Issues
 - Some of the acquisitions are missing a subset of the channels for the first 400 transmits or so. This is also present in the original ULMShare dataset and does not significantly affect results.
+- `scan/time_to_next_transmit` is nominal. Upstream only recorded the compounded frame rate, so every transmit is given `1 / (custom/frame_rate_hz * n_tx)`. The pauses between acquisition buffers (after every `custom/nb_acq` frames) were not recorded and are not included, so timestamps across buffer boundaries understate the elapsed time. Process each buffer separately, as `reconstruct.py` does, when tracking or timing across frames.
 
 ## Changelog
 
+- **December 2026** ([open-h/Open-H-RF#66](https://github.com/open-h/Open-H-RF/issues/66), Hub [PR #101](https://huggingface.co/datasets/nvidia/Open-H-RF/discussions/101)): all files gain `scan/time_to_next_transmit` (nominal, from `custom/frame_rate_hz`; see the table above). Nothing else changed.
 - **December 2026** ([open-h/Open-H-RF#59](https://github.com/open-h/Open-H-RF/issues/59), Hub [PR #99](https://huggingface.co/datasets/nvidia/Open-H-RF/discussions/99)). Fixes include:
   - L22-14v and L22-14vX: element pitch 0.08 → 0.10 mm in `probe/probe_geometry`, and `scan/t0_delays` recomputed from it. With the old pitch, images were 20% too narrow laterally.
   - All files: `scan/initial_times` set to `2 * startDepth / fc` instead of 0.
