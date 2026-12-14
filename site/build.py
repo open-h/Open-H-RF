@@ -64,6 +64,7 @@ INSTITUTION_FILTERS = SITE / "institution_filters.csv"
 CITATIONS = SITE / "citation_suggestions.bib"
 CITE = SITE.parent / "CITATION.bib"
 README = SITE.parent / "README.md"
+CALL_PDF = SITE.parent / "assets" / "Open-H-RF-v2.0-Call-for-Proposals.pdf"
 # Where index.html and the README take an entry of CITATION.bib.
 BIBTEX_MARK = re.compile(r"<!-- bibtex (\S+) -->")
 # Where index.html takes the author list.
@@ -591,6 +592,7 @@ def build(out: Path) -> dict:
         )
     (out / "index.html").write_text(page, encoding="utf-8")
     shutil.copytree(SITE / "assets", out / "assets")
+    shutil.copy2(CALL_PDF, out / "assets" / CALL_PDF.name)
     shutil.copytree(HUB / "images", out / "images")
     (out / ".nojekyll").touch()
     index = {

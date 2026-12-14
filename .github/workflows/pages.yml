@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "assets/Open-H-RF-v2.0-Call-for-Proposals.pdf"
       - "plots/open_h_rf_datasets.py"
       - "scripts/authors.csv"
       - "scripts/compile_authors.py"
@@ -15,6 +16,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "assets/Open-H-RF-v2.0-Call-for-Proposals.pdf"
       - "plots/open_h_rf_datasets.py"
       - "scripts/authors.csv"
       - "scripts/compile_authors.py"
