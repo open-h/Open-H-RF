@@ -15,7 +15,7 @@
     try {
       const theme = localStorage.getItem("theme");
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-      const dismissed = localStorage.getItem("announcement-dismissed");
+      const dismissed = sessionStorage.getItem("announcement-dismissed");
       if (dismissed) document.documentElement.dataset.announcementDismissed = dismissed;
     } catch {}
   </script>

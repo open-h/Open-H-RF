@@ -1453,7 +1453,7 @@
       if (!id) return;
       document.documentElement.dataset.announcementDismissed = id;
       try {
-        localStorage.setItem("announcement-dismissed", id);
+        sessionStorage.setItem("announcement-dismissed", id);
       } catch {
         // Blocked storage: the dismissal lasts for this page view.
       }
