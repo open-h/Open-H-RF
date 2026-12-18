@@ -122,6 +122,27 @@ main:focus { outline: none; }
   .theme-switch::before { transition: none; }
 }
 
+/* Announcement */
+
+:root[data-announcement-dismissed="v2-call"] .announcement[data-announcement="v2-call"] { display: none; }
+.announcement {
+  background: var(--primary-soft); border-bottom: 1px solid var(--border);
+  font-size: 0.92rem; line-height: 1.5;
+}
+.announcement-inner {
+  max-width: 1400px; margin: 0 auto; padding: 0.55rem 1.25rem; text-align: center;
+  display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) 1.75rem; align-items: center; gap: 0.5rem;
+}
+.announcement p { grid-column: 2; margin: 0; }
+.announcement-links { white-space: nowrap; }
+.announcement a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.announcement-close {
+  grid-column: 3; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
+  background: none; border: 0; border-radius: var(--radius); color: var(--text-2); cursor: pointer;
+}
+.announcement-close:hover { color: var(--text); background: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.12)); }
+.announcement-close svg { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
 /* Buttons */
 
 .btn {
@@ -640,6 +661,10 @@ ul.citations { padding: 0; list-style: none; }
 }
 @media (max-width: 560px) {
   .section { padding-block: 1.4rem; }
+  .announcement { font-size: 0.85rem; }
+  .announcement-inner { grid-template-columns: minmax(0, 1fr) auto; text-align: left; padding: 0.5rem 0.75rem 0.5rem 1rem; }
+  .announcement p { grid-column: 1; }
+  .announcement-close { grid-column: 2; align-self: start; }
   .topbar-inner { gap: 0.5rem; }
   .topnav a { padding: 0.3rem 0.45rem; font-size: 0.85rem; }
   /* Room for the theme switch: the logo links to the overview too. */

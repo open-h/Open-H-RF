@@ -1439,6 +1439,27 @@
     tint();
   }
 
+  function initAnnouncement() {
+    const bar = $(".announcement");
+    const close = bar && $(".announcement-close", bar);
+    if (!bar || !close) return;
+    const id = bar.dataset.announcement;
+    if (id && document.documentElement.dataset.announcementDismissed === id) {
+      bar.hidden = true;
+      return;
+    }
+    close.onclick = () => {
+      bar.hidden = true;
+      if (!id) return;
+      document.documentElement.dataset.announcementDismissed = id;
+      try {
+        sessionStorage.setItem("announcement-dismissed", id);
+      } catch {
+        // Blocked storage: the dismissal lasts for this page view.
+      }
+    };
+  }
+
   // Show RF image on mouse-over/touch. If not mousing over, show 4 random RF images, fading randomly.
   function initBanner() {
     const SLOTS = 4, FADE = 500, MIN_HOLD = 1000, MAX_HOLD = 3500;
@@ -1617,6 +1638,7 @@
 
   async function boot() {
     initTheme();
+    initAnnouncement();
     initBanner();
     initAuthors();
     document.addEventListener("pointermove", showTip);

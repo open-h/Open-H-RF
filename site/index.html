@@ -10,11 +10,13 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131416">
-  <!-- Apply the theme picked in the top bar before the page is drawn. -->
+  <!-- Apply saved preferences (theme, dismissed banner) before the page is drawn. -->
   <script>
     try {
       const theme = localStorage.getItem("theme");
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      const dismissed = sessionStorage.getItem("announcement-dismissed");
+      if (dismissed) document.documentElement.dataset.announcementDismissed = dismissed;
     } catch {}
   </script>
 
@@ -97,6 +99,19 @@
       </div>
     </div>
   </header>
+
+  <aside class="announcement" data-announcement="v2-call" aria-label="Open-H-RF v2.0 Call for Proposals">
+    <div class="announcement-inner">
+      <p>
+        <strong>Open-H-RF v2.0 — Call for Proposals is open!</strong>
+        Proposals are due <strong>April 30, 2027</strong>, with rolling acceptance.
+        <span class="announcement-links"><a href="assets/Open-H-RF-v2.0-Call-for-Proposals.pdf" target="_blank" rel="noopener">Read the call</a> · <a href="https://forms.gle/ATxQqRm4EU2TA2L97" target="_blank" rel="noopener">Submit a proposal</a></span>
+      </p>
+      <button type="button" class="announcement-close" aria-label="Dismiss announcement" title="Dismiss">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4L4 12"/></svg>
+      </button>
+    </div>
+  </aside>
 
   <main id="main" tabindex="-1">
 
